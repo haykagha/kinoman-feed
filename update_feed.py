@@ -9,6 +9,7 @@ Tools/sync_feed_repo.sh copies it into the separate public repository that publi
 
     python3 Tools/update_feed.py            # writes feed/films.json
 """
+import re
 import datetime, json, os, sys, time, urllib.parse, urllib.request, urllib.error
 
 UA = "KinomanFeedBuilder/1.0 (film quiz app; scheduled data build)"
@@ -76,6 +77,19 @@ def values(entity, prop):
 
 def names(entity):
     return {l: entity["labels"][l]["value"] for l in LANGS if l in entity.get("labels", {})}
+
+def checked_names(t, article):
+    """Wikidata labels are sometimes wrong where the Wikipedia article is right: the item of "Jailer 2" was
+    labelled "Jailer 3", so the app showed the second film's poster under the third's name. When the numbers
+    in the English label and in the article title differ, the article title wins (its "(2026 film)" part dropped).
+    Other differences ("Juror #2" / "Juror No. 2") are left alone: there the label is the real title."""
+    clean = re.sub(r"\s*\([^)]*\)$", "", article or "")
+    if clean and t.get("en") and re.findall(r"\d+", clean) != re.findall(r"\d+", t["en"]):
+        right = re.findall(r"\d+", clean)
+        # a label in another language carrying the same wrong number goes too: the app falls back to English
+        t = {l: v for l, v in t.items() if l == "en" or re.findall(r"\d+", v) == right}
+        t["en"] = clean
+    return t
 
 def number(s):
     try: return float(str(s).replace(",", "."))
@@ -160,6 +174,7 @@ def main():
         t = names(e)
         title = e.get("sitelinks", {}).get("enwiki", {}).get("title")
         if "en" not in t or not title: continue
+        t = checked_names(t, title)
         billed = [x for x in values(e, "P161") if x in known]
         if len(billed) < MIN_STARS: continue
         dates = [st["mainsnak"]["datavalue"]["value"]["time"] for st in e["claims"].get("P577", []) if "datavalue" in st["mainsnak"]]
